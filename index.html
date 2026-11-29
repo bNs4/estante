@@ -585,8 +585,11 @@ $("#saveCfg").onclick = () => { store.set(CFG, $("#proxy").value.trim()); store.
 /* ---- IGDB (via proxy) ---- */
 $("#searchForm").addEventListener("submit", e => { e.preventDefault(); igdbSearch($("#q").value.trim(), $("#results")); });
 /* ---- motor de pesquisa IGDB ---- */
-const IGDB_T = "game_type = (0,8,9,10,11)";
-const GF = "fields name,cover.image_id,first_release_date,platforms.abbreviation,total_rating_count;";
+// jogo base, DLC, expansões, bundles, expansões autónomas, episódios, remakes, remasters, edições expandidas, ports e packs
+const IGDB_T = "game_type = (0,1,2,3,4,6,8,9,10,11,13)";
+const TYPE_LABEL = {1:"DLC", 2:"Expansão", 3:"Bundle", 4:"Expansão autónoma", 6:"Episódio", 8:"Remake", 9:"Remaster", 10:"Edição expandida", 11:"Port", 13:"Pack"};
+const typeRank = g => [0, 8, 9, 10, 11].includes(g.game_type) ? 0 : 1;   // jogos base à frente de DLCs com o mesmo nome
+const GF = "fields name,game_type,cover.image_id,first_release_date,platforms.abbreviation,total_rating_count;";
 const norm = x => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const pop = g => g.total_rating_count || 0;
 const byPop = a => [...(a || [])].sort((x, y) => pop(y) - pop(x));
@@ -624,15 +627,16 @@ async function searchGames(raw){
   const order = year && !yearInTitle ? [B, A, C, D] : [A, B, C, D];
   const seen = new Set(), list = [];
   order.flat().forEach(g => { if (!seen.has(g.id)){ seen.add(g.id); list.push(g); } });
-  const ex = list.filter(g => [norm(q), norm(full)].includes(norm(g.name)));
+  const ex = list.filter(g => [norm(q), norm(full)].includes(norm(g.name))).sort((a, b) => typeRank(a) - typeRank(b));
   return [...ex, ...list.filter(g => !ex.includes(g))].slice(0, 15);
 }
 // Para a importação em massa: um só resultado, o mais certo
 async function bestMatch(raw){
   const {q, year, full} = parseQ(raw), isEx = g => [norm(q), norm(full)].includes(norm(g.name));
   const list = await igdb(`search "${full}"; ${GF} where ${IGDB_T}; limit 5;`);
-  const ex = list.find(isEx); if (ex) return ex;
-  if (year){ const l2 = await igdb(`search "${q}"; ${GF} where ${IGDB_T}${yearClause(year)}; limit 5;`); const e2 = l2.find(isEx) || l2[0]; if (e2) return e2; }
+  const exact = a => a.filter(isEx).sort((x, y) => typeRank(x) - typeRank(y))[0];
+  const ex = exact(list); if (ex) return ex;
+  if (year){ const l2 = await igdb(`search "${q}"; ${GF} where ${IGDB_T}${yearClause(year)}; limit 5;`); const e2 = exact(l2) || l2[0]; if (e2) return e2; }
   return list[0] || null;
 }
  
@@ -648,7 +652,7 @@ async function igdbSearch(q, box){
       const year = g.first_release_date ? new Date(g.first_release_date * 1000).getFullYear() : "";
       const plats = (g.platforms || []).map(p => p.abbreviation).filter(Boolean).slice(0, 4).join(", ");
       return `<div class="res">${cover ? `<img src="${cover}" alt="">` : `<span class="ph"></span>`}
-        <div><strong>${esc(g.name)}</strong><span class="meta">${esc([year, plats].filter(Boolean).join(" · "))}</span></div>
+        <div><strong>${esc(g.name)}</strong><span class="meta">${esc([TYPE_LABEL[g.game_type], year, plats].filter(Boolean).join(" · "))}</span></div>
         <button class="btn small" data-add='${esc(JSON.stringify({id:"igdb"+g.id, name:g.name, cover, year, platforms:plats, release:g.first_release_date||0}))}'>Adicionar</button></div>`;
     }).join("");
   }catch(err){
