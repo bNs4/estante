@@ -63,6 +63,24 @@ header p{margin:6px 0 0;color:var(--muted)}
 .row{display:flex;gap:6px;margin-top:auto}
 .row select{padding:5px 8px;font-size:.85rem}
 .empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:50px 10px}
+/* calendario e listas */
+.sep{width:1px;background:var(--line);margin:0 4px}
+.month{font-size:1.2rem;margin:22px 0 10px}
+.month::first-letter{text-transform:uppercase}
+.cal{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:8px 12px;margin-bottom:8px}
+.cal img,.cal .ph{width:44px;height:58px;border-radius:6px;object-fit:cover;background:var(--line);flex:none}
+.cal strong{flex:1;min-width:0}
+.cal .date{font-weight:600;color:var(--muted);text-align:right}
+.bar2{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+.ltile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px}
+.ltile h3{margin:8px 0 0;font-size:1.1rem}
+.stack{display:flex;height:150px;overflow:hidden;border-radius:6px}
+.stack img,.stack .ph{position:relative;height:150px;aspect-ratio:3/4;object-fit:cover;border-radius:6px;border:1px solid var(--line);margin-left:-44px;background:var(--line);flex:none}
+.stack>:first-child{margin-left:0}
+.ltitle{font-size:1.8rem;margin:0}
+.li{cursor:grab}
+.pick{max-height:50vh;overflow:auto}
 /* modal */
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:22px;width:min(640px,94vw);max-height:88vh}
 dialog::backdrop{background:rgba(10,12,30,.55)}
@@ -95,6 +113,7 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
   <div class="counts" id="counts"></div>
   <div class="bar"><input id="filter" type="search" placeholder="Filtrar a minha biblioteca" aria-label="Filtrar biblioteca"></div>
   <div class="grid" id="grid"></div>
+  <div id="view" class="hidden"></div>
 </main>
  
 <dialog id="addDlg">
@@ -114,6 +133,7 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
 <dialog id="editDlg">
   <h2 id="editTitle">Detalhes</h2>
   <form id="editForm">
+    <label for="eRel">Data de lançamento</label><input id="eRel" type="date">
     <label for="eStart">Data de início</label><input id="eStart" type="date">
     <label for="eEnd">Data de fim</label><input id="eEnd" type="date">
     <label for="eH">Tempo jogado</label>
@@ -124,6 +144,13 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
     <p class="err" id="eErr" role="alert"></p>
     <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Guardar</button></div>
   </form>
+</dialog>
+ 
+<dialog id="pickDlg">
+  <h2>Adicionar à lista</h2>
+  <input id="pickQ" type="search" placeholder="Procurar na biblioteca" aria-label="Procurar na biblioteca" style="margin:10px 0">
+  <div class="pick" id="pickList"></div>
+  <div class="actions"><button class="btn ghost" data-close>Fechar</button></div>
 </dialog>
  
 <dialog id="cfgDlg">
@@ -152,6 +179,9 @@ const store = {
 };
 let games = migrate(store.get(KEY, []));
 let tab = "jogar";
+const LK = "estante:lists";
+let lists = store.get(LK, []);
+let openList = null;
  
 /* ---- sincronização (Worker + KV) ---- */
 const KEYS = "estante:key", UPD = "estante:updated";
@@ -160,7 +190,7 @@ const canSync = () => proxy() && syncKey();
 const hdr = () => ({Authorization: "Bearer " + syncKey()});
 let pulled = false, timer;
 function status(t){ $("#sync").textContent = t; }
-function persist(){ store.set(KEY, games); store.set(UPD, Date.now()); clearTimeout(timer); timer = setTimeout(push, 600); }
+function persist(){ store.set(KEY, games); store.set(LK, lists); store.set(UPD, Date.now()); clearTimeout(timer); timer = setTimeout(push, 600); }
 async function pull(){
   if (!canSync()){ status("Só neste dispositivo. Ativa a sincronização em Definições."); return; }
   status("A sincronizar…");
@@ -171,16 +201,17 @@ async function pull(){
     const d = await r.json();
     pulled = true;
     const local = store.get(UPD, 0);
-    if (Array.isArray(d.games) && d.updated > local){ games = migrate(d.games); store.set(KEY, games); store.set(UPD, d.updated); render(); status("Sincronizado."); }
+    if (Array.isArray(d.games) && d.updated > local){ if (Array.isArray(d.lists)){ lists = d.lists; store.set(LK, lists); } games = migrate(d.games); store.set(KEY, games); store.set(UPD, d.updated); render(); status("Sincronizado."); }
     else if (local > (d.updated || 0)) await push();
     else status("Sincronizado.");
+    backfill();
   }catch{ status("Sem ligação ao proxy. Alterações só neste dispositivo por agora."); }
 }
 async function push(){
   if (!canSync()) return;
   if (!pulled) return pull();
   try{
-    const r = await fetch(proxy() + "/library", {method:"PUT", headers:{...hdr(), "Content-Type":"application/json"}, body:JSON.stringify({games, updated:store.get(UPD, 0)})});
+    const r = await fetch(proxy() + "/library", {method:"PUT", headers:{...hdr(), "Content-Type":"application/json"}, body:JSON.stringify({games, lists, updated:store.get(UPD, 0)})});
     if (!r.ok) throw new Error(r.status);
     status("Sincronizado.");
   }catch{ status("Falhou a gravar na nuvem. Faz uma alteração para tentar de novo."); }
@@ -207,10 +238,14 @@ function extra(g){
   return bits.length ? `<div class="meta">${esc(bits.join(" · "))}</div>` : "";
 }
 function render(){
-  const counts = {todos: games.length};
+  const counts = {todos: games.length, calendario: upcoming().length, listas: lists.length};
   Object.keys(STATUS).forEach(k => counts[k] = games.filter(g => g.status === k).length);
-  $("#counts").innerHTML = ["todos", ...Object.keys(STATUS)].map(k =>
-    `<button class="chip" data-tab="${k}" aria-pressed="${tab===k}">${k==="todos"?"Todos":STATUS[k]}<b>${counts[k]}</b></button>`).join("");
+  const TABS = [["todos", "Todos"], ...Object.entries(STATUS), ["calendario", "Calendário"], ["listas", "Listas"]];
+  $("#counts").innerHTML = TABS.map(([k, l]) => (k === "calendario" ? '<span class="sep"></span>' : "") +
+    `<button class="chip" data-tab="${k}" aria-pressed="${tab===k}">${l}<b>${counts[k]}</b></button>`).join("");
+  const custom = tab === "calendario" || tab === "listas";
+  $(".bar").classList.toggle("hidden", custom); $("#grid").classList.toggle("hidden", custom); $("#view").classList.toggle("hidden", !custom);
+  if (custom){ $("#view").innerHTML = tab === "calendario" ? calendarHTML() : listsHTML(); return; }
   const f = $("#filter").value.trim().toLowerCase();
   const list = games.filter(g => (tab==="todos" || g.status===tab) && (!f || g.name.toLowerCase().includes(f)));
   $("#grid").innerHTML = list.length ? list.map(g => `
@@ -236,7 +271,7 @@ function render(){
     </article>`).join("")
     : `<div class="empty">${games.length ? "Nenhum jogo com este filtro." : "A estante está vazia. Carrega em “Adicionar jogo” para começar."}</div>`;
 }
-$("#counts").onclick = e => { const b = e.target.closest("[data-tab]"); if (b){ tab = b.dataset.tab; render(); } };
+$("#counts").onclick = e => { const b = e.target.closest("[data-tab]"); if (b){ tab = b.dataset.tab; openList = null; render(); } };
 $("#filter").oninput = render;
 $("#grid").addEventListener("change", e => {
   const id = e.target.dataset.status; if (!id) return;
@@ -248,14 +283,14 @@ $("#grid").addEventListener("click", e => {
   if (d.rate){ const [id, n] = d.rate.split(":"), g = find(id), v = parseFloat(n); g.rating = g.rating === v ? 0 : v; persist(); render(); }
   else if (d.flag){ const [id, k] = d.flag.split(":"), g = find(id); g[k] = !g[k]; persist(); render(); }
   else if (d.edit) openEdit(d.edit);
-  else if (d.del && confirm("Remover este jogo da estante?")){ games = games.filter(x => x.id !== d.del); persist(); render(); }
+  else if (d.del && confirm("Remover este jogo da estante?")){ games = games.filter(x => x.id !== d.del); lists.forEach(l => l.games = l.games.filter(i => i !== d.del)); persist(); render(); }
 });
 let editing = null;
 function openEdit(id){
   const g = games.find(x => x.id === id); if (!g) return;
   editing = id; $("#eErr").textContent = "";
   $("#editTitle").textContent = g.name;
-  $("#eStart").value = g.start || ""; $("#eEnd").value = g.end || "";
+  $("#eRel").value = g.release ? dayOf(g.release) : ""; $("#eStart").value = g.start || ""; $("#eEnd").value = g.end || "";
   $("#eH").value = g.mins ? Math.floor(g.mins / 60) : ""; $("#eM").value = g.mins ? g.mins % 60 : "";
   $("#editDlg").showModal();
 }
@@ -265,8 +300,104 @@ $("#editForm").addEventListener("submit", e => {
   const a = $("#eStart").value, b = $("#eEnd").value;
   if (a && b && b < a){ $("#eErr").textContent = "A data de fim tem de ser depois da data de início."; return; }
   g.start = a; g.end = b;
+  const rl = $("#eRel").value; g.release = rl ? Date.UTC(...rl.split("-").map((v, i) => i === 1 ? v - 1 : +v)) / 1000 : 0;
   g.mins = Math.max(0, (parseInt($("#eH").value) || 0) * 60 + (parseInt($("#eM").value) || 0));
   persist(); render(); $("#editDlg").close();
+});
+ 
+/* ---- calendário ---- */
+const dayOf = r => new Date(r * 1000).toISOString().slice(0, 10);
+function todayStr(){ const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function upcoming(){ return games.filter(g => g.status === "wishlist" && g.release && dayOf(g.release) > todayStr()).sort((a, b) => a.release - b.release); }
+const thumb = g => g.cover ? `<img src="${esc(g.cover)}" alt="" draggable="false">` : `<span class="ph"></span>`;
+function calendarHTML(){
+  const list = upcoming();
+  if (!list.length) return `<div class="empty">Nada à espera de lançamento. Os jogos da Wishlist com data de lançamento futura aparecem aqui.</div>`;
+  let out = "", cur = "";
+  list.forEach(g => {
+    const day = dayOf(g.release), [y, m] = day.split("-").map(Number);
+    const label = new Date(y, m - 1, 1).toLocaleDateString("pt-PT", {month:"long", year:"numeric"});
+    if (label !== cur){ cur = label; out += `<h2 class="month">${esc(label)}</h2>`; }
+    out += `<div class="cal">${thumb(g)}<strong>${esc(g.name)}</strong><span class="date">${esc(fmtDate(day))}</span></div>`;
+  });
+  return out;
+}
+async function backfill(){
+  if (!canSync()) return;
+  const need = games.filter(g => g.status === "wishlist" && g.release === undefined && /^igdb\d+$/.test(g.id));
+  if (!need.length) return;
+  try{
+    const r = await fetch(proxy() + "/games", {method:"POST", headers:hdr(), body:`fields first_release_date; where id = (${need.map(g => g.id.slice(4)).join(",")}); limit 500;`});
+    if (!r.ok) return;
+    const m = Object.fromEntries((await r.json()).map(x => [x.id, x.first_release_date || 0]));
+    need.forEach(g => g.release = m[g.id.slice(4)] || 0);
+    persist(); render();
+  }catch{}
+}
+ 
+/* ---- listas ---- */
+const byId = id => games.find(g => g.id === id);
+const count = n => n + (n === 1 ? " jogo" : " jogos");
+function listsHTML(){
+  const l = lists.find(x => x.id === openList);
+  if (l) return listDetailHTML(l);
+  openList = null;
+  const tiles = lists.map(l => {
+    const gs = l.games.map(byId).filter(Boolean);
+    return `<button class="ltile" data-open="${l.id}"><div class="stack">${gs.slice(0, 5).map((g, i) => thumb(g).replace(/^<(\w+)/, `<$1 style="z-index:${5 - i}"`)).join("") || `<span class="ph" style="width:100%"></span>`}</div><h3>${esc(l.name)}</h3><span class="meta">${count(gs.length)}</span></button>`;
+  }).join("");
+  return `<div class="bar2"><button class="btn" data-newlist>Nova lista</button></div><div class="lgrid">${tiles || `<div class="empty">Ainda não tens listas. Carrega em “Nova lista” para criar a primeira.</div>`}</div>`;
+}
+function listDetailHTML(l){
+  l.games = l.games.filter(byId);
+  const gs = l.games.map(byId);
+  return `<div class="bar2"><button class="btn ghost small" data-back>← Listas</button></div>
+    <h2 class="ltitle">${esc(l.name)}</h2><p class="meta">${count(gs.length)}</p>
+    <div class="bar2"><button class="btn small" data-addgames>Adicionar jogos</button><button class="btn ghost small" data-rename>Mudar nome</button><button class="btn ghost small" data-dellist>Apagar lista</button></div>
+    <div class="grid">${gs.map((g, i) => `<div class="card li" draggable="true" data-idx="${i}">
+      ${g.cover ? `<img class="cover" src="${esc(g.cover)}" alt="Capa de ${esc(g.name)}" draggable="false">` : `<div class="noc">${esc(g.name)}</div>`}
+      <div class="info"><h3>${esc(g.name)}</h3><div class="row">
+        <button class="btn ghost small" data-mv="${i}:-1" aria-label="Mover para trás">◀</button>
+        <button class="btn ghost small" data-mv="${i}:1" aria-label="Mover para a frente">▶</button>
+        <button class="btn ghost small" data-rm="${g.id}" aria-label="Tirar da lista">✕</button></div></div></div>`).join("") || `<div class="empty">Lista vazia. Carrega em “Adicionar jogos”.</div>`}</div>`;
+}
+function move(l, from, to){
+  if (to < 0 || to >= l.games.length || from === to) return;
+  const [x] = l.games.splice(from, 1); l.games.splice(to, 0, x); persist(); render();
+}
+$("#view").addEventListener("click", e => {
+  const t = e.target.closest("[data-open],[data-newlist],[data-back],[data-addgames],[data-rename],[data-dellist],[data-mv],[data-rm]"); if (!t) return;
+  const d = t.dataset, l = lists.find(x => x.id === openList);
+  if (d.open){ openList = d.open; render(); }
+  else if ("newlist" in d){
+    const n = prompt("Nome da lista"); if (!n || !n.trim()) return;
+    const nl = {id:"l" + Date.now(), name:n.trim(), games:[]}; lists.unshift(nl); openList = nl.id; persist(); render();
+  }
+  else if ("back" in d){ openList = null; render(); }
+  else if ("addgames" in d){ $("#pickQ").value = ""; renderPicker(); $("#pickDlg").showModal(); }
+  else if ("rename" in d){ const n = prompt("Novo nome da lista", l.name); if (n && n.trim()){ l.name = n.trim(); persist(); render(); } }
+  else if ("dellist" in d){ if (confirm("Apagar esta lista? Os jogos continuam na biblioteca.")){ lists = lists.filter(x => x !== l); openList = null; persist(); render(); } }
+  else if (d.mv){ const [i, dir] = d.mv.split(":").map(Number); move(l, i, i + dir); }
+  else if (d.rm){ l.games = l.games.filter(x => x !== d.rm); persist(); render(); }
+});
+let dragIdx = null;
+$("#view").addEventListener("dragstart", e => { const c = e.target.closest("[data-idx]"); if (c){ dragIdx = +c.dataset.idx; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); } });
+$("#view").addEventListener("dragover", e => { if (dragIdx !== null && e.target.closest("[data-idx]")) e.preventDefault(); });
+$("#view").addEventListener("drop", e => {
+  const c = e.target.closest("[data-idx]"); if (!c || dragIdx === null) return;
+  e.preventDefault(); const from = dragIdx; dragIdx = null; move(lists.find(x => x.id === openList), from, +c.dataset.idx);
+});
+$("#view").addEventListener("dragend", () => { dragIdx = null; });
+function renderPicker(){
+  const l = lists.find(x => x.id === openList); if (!l) return;
+  const q = $("#pickQ").value.trim().toLowerCase();
+  const rows = games.filter(g => !l.games.includes(g.id) && (!q || g.name.toLowerCase().includes(q)));
+  $("#pickList").innerHTML = rows.length ? rows.map(g => `<div class="res">${thumb(g)}<div><strong>${esc(g.name)}</strong><span class="meta">${STATUS[g.status]}</span></div><button class="btn small" data-pick="${g.id}">Adicionar</button></div>`).join("") : `<p class="help">Não há mais jogos para adicionar.</p>`;
+}
+$("#pickQ").oninput = renderPicker;
+$("#pickList").addEventListener("click", e => {
+  const b = e.target.closest("[data-pick]"); if (!b) return;
+  const l = lists.find(x => x.id === openList); l.games.push(b.dataset.pick); persist(); render(); renderPicker();
 });
  
 /* ---- diálogos ---- */
@@ -299,7 +430,7 @@ $("#searchForm").addEventListener("submit", async e => {
       const plats = (g.platforms || []).map(p => p.abbreviation).filter(Boolean).slice(0, 4).join(", ");
       return `<div class="res">${cover ? `<img src="${cover}" alt="">` : `<span class="ph"></span>`}
         <div><strong>${esc(g.name)}</strong><span class="meta">${esc([year, plats].filter(Boolean).join(" · "))}</span></div>
-        <button class="btn small" data-add='${esc(JSON.stringify({id:"igdb"+g.id, name:g.name, cover, year, platforms:plats}))}'>Adicionar</button></div>`;
+        <button class="btn small" data-add='${esc(JSON.stringify({id:"igdb"+g.id, name:g.name, cover, year, platforms:plats, release:g.first_release_date||0}))}'>Adicionar</button></div>`;
     }).join("");
   }catch(err){
     box.innerHTML = `<p class="err">Não consegui falar com o proxy (${esc(err.message)}). Confirma o URL em Definições.</p>`;
@@ -322,15 +453,17 @@ $("#manualForm").addEventListener("submit", e => {
 /* ---- exportar / importar ---- */
 $("#exportBtn").onclick = () => {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(games, null, 2)], {type:"application/json"}));
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({games, lists}, null, 2)], {type:"application/json"}));
   a.download = "estante-jogos.json"; a.click();
 };
 $("#importBtn").onclick = () => $("#importFile").click();
 $("#importFile").onchange = async e => {
   try{
     const data = JSON.parse(await e.target.files[0].text());
-    if (!Array.isArray(data)) throw 0;
-    games = migrate(data); persist(); render(); $("#cfgDlg").close();
+    const arr = Array.isArray(data) ? data : data.games;
+    if (!Array.isArray(arr)) throw 0;
+    if (Array.isArray(data.lists)) lists = data.lists;
+    games = migrate(arr); persist(); render(); $("#cfgDlg").close();
   }catch{ alert("Ficheiro inválido."); }
 };
 render(); pull();
