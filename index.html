@@ -64,7 +64,7 @@ header p{margin:6px 0 0;color:var(--muted)}
 .row select{padding:5px 8px;font-size:.85rem}
 .empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:50px 10px}
 /* calendario e listas */
-.sep{width:1px;background:var(--line);margin:0 4px}
+.chip.alt{border-style:dashed}
 .month{font-size:1.2rem;margin:22px 0 10px}
 .month::first-letter{text-transform:uppercase}
 .cal{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:8px 12px;margin-bottom:8px}
@@ -80,7 +80,7 @@ header p{margin:6px 0 0;color:var(--muted)}
 .stack>:first-child{margin-left:0}
 .ltitle{font-size:1.8rem;margin:0}
 .li{cursor:grab}
-.pick{max-height:50vh;overflow:auto}
+.pick{max-height:30vh;overflow:auto}
 /* modal */
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:22px;width:min(640px,94vw);max-height:88vh}
 dialog::backdrop{background:rgba(10,12,30,.55)}
@@ -141,6 +141,8 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
       <input id="eH" type="number" min="0" step="1" placeholder="0" style="max-width:110px"> <span>h</span>
       <input id="eM" type="number" min="0" max="59" step="1" placeholder="0" aria-label="Minutos" style="max-width:110px"> <span>min</span>
     </div>
+    <label for="eVer">Versão</label><input id="eVer" maxlength="60" autocomplete="off">
+    <label for="ePlat">Plataforma</label><input id="ePlat" maxlength="60" autocomplete="off">
     <p class="err" id="eErr" role="alert"></p>
     <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Guardar</button></div>
   </form>
@@ -150,6 +152,11 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
   <h2>Adicionar à lista</h2>
   <input id="pickQ" type="search" placeholder="Procurar na biblioteca" aria-label="Procurar na biblioteca" style="margin:10px 0">
   <div class="pick" id="pickList"></div>
+  <h3 style="margin:16px 0 4px;font-size:1rem">Não está na biblioteca?</h3>
+  <p class="help" style="margin:0 0 8px">Procura no IGDB. O jogo entra também na biblioteca com o estado que escolheres.</p>
+  <form id="pickForm" style="display:flex;gap:8px"><input id="pickWebQ" placeholder="Nome do jogo" aria-label="Procurar no IGDB"><button class="btn">Procurar</button></form>
+  <label for="pickStatus">Estado na biblioteca</label><select id="pickStatus"></select>
+  <div id="pickWebRes"></div>
   <div class="actions"><button class="btn ghost" data-close>Fechar</button></div>
 </dialog>
  
@@ -187,12 +194,12 @@ let openList = null;
 const KEYS = "estante:key", UPD = "estante:updated";
 const syncKey = () => store.get(KEYS, "");
 const canSync = () => proxy() && syncKey();
-const hdr = () => ({Authorization: "Bearer " + syncKey()});
+const hdr = () => syncKey() ? {Authorization: "Bearer " + syncKey()} : {};
 let pulled = false, timer;
 function status(t){ $("#sync").textContent = t; }
 function persist(){ store.set(KEY, games); store.set(LK, lists); store.set(UPD, Date.now()); clearTimeout(timer); timer = setTimeout(push, 600); }
 async function pull(){
-  if (!canSync()){ status("Só neste dispositivo. Ativa a sincronização em Definições."); return; }
+  if (!canSync()){ status("Só neste dispositivo. Ativa a sincronização em Definições."); backfill(); return; }
   status("A sincronizar…");
   try{
     const r = await fetch(proxy() + "/library", {headers:hdr()});
@@ -233,6 +240,7 @@ function stars(g){
 }
 function extra(g){
   const bits = [];
+  if (g.version) bits.push("Versão: " + g.version);
   if (g.start || g.end) bits.push((g.start ? fmtDate(g.start) : "?") + " – " + (g.end ? fmtDate(g.end) : "…"));
   const t = fmtTime(g.mins); if (t) bits.push(t);
   return bits.length ? `<div class="meta">${esc(bits.join(" · "))}</div>` : "";
@@ -241,8 +249,7 @@ function render(){
   const counts = {todos: games.length, calendario: upcoming().length, listas: lists.length};
   Object.keys(STATUS).forEach(k => counts[k] = games.filter(g => g.status === k).length);
   const TABS = [["todos", "Todos"], ...Object.entries(STATUS), ["calendario", "Calendário"], ["listas", "Listas"]];
-  $("#counts").innerHTML = TABS.map(([k, l]) => (k === "calendario" ? '<span class="sep"></span>' : "") +
-    `<button class="chip" data-tab="${k}" aria-pressed="${tab===k}">${l}<b>${counts[k]}</b></button>`).join("");
+  $("#counts").innerHTML = TABS.map(([k, l]) => `<button class="chip${k === "calendario" || k === "listas" ? " alt" : ""}" data-tab="${k}" aria-pressed="${tab===k}">${l}<b>${counts[k]}</b></button>`).join("");
   const custom = tab === "calendario" || tab === "listas";
   $(".bar").classList.toggle("hidden", custom); $("#grid").classList.toggle("hidden", custom); $("#view").classList.toggle("hidden", !custom);
   if (custom){ $("#view").innerHTML = tab === "calendario" ? calendarHTML() : listsHTML(); return; }
@@ -255,7 +262,7 @@ function render(){
       <div class="trophies">${g.hundred ? ico("i-trophy", "ic tr").replace('class="', 'style="color:var(--gold)" class="') : ""}${g.plat ? ico("i-gem", "ic tr").replace('class="', 'style="color:var(--plat)" class="') : ""}</div>
       <div class="info">
         <h3>${esc(g.name)}</h3>
-        <div class="meta">${esc([g.year, g.platforms].filter(Boolean).join(" · ") || "Sem detalhes")}</div>
+        <div class="meta">${esc([g.year, g.platform || g.platforms].filter(Boolean).join(" · ") || "Sem detalhes")}</div>
         <div class="rating" role="group" aria-label="Nota">${stars(g)}<span class="num">${g.rating ? fmt(g.rating) : ""}</span></div>
         ${extra(g)}
         <div class="tog">
@@ -264,7 +271,7 @@ function render(){
         </div>
         <div class="row">
           <select data-status="${g.id}" aria-label="Estado de ${esc(g.name)}">${Object.entries(STATUS).map(([k,v]) => `<option value="${k}" ${k===g.status?"selected":""}>${v}</option>`).join("")}</select>
-          <button class="btn ghost small" data-edit="${g.id}">Datas</button>
+          <button class="btn ghost small" data-edit="${g.id}">Info</button>
           <button class="btn ghost small" data-del="${g.id}" aria-label="Remover ${esc(g.name)}">✕</button>
         </div>
       </div>
@@ -290,7 +297,7 @@ function openEdit(id){
   const g = games.find(x => x.id === id); if (!g) return;
   editing = id; $("#eErr").textContent = "";
   $("#editTitle").textContent = g.name;
-  $("#eRel").value = g.release ? dayOf(g.release) : ""; $("#eStart").value = g.start || ""; $("#eEnd").value = g.end || "";
+  $("#eVer").value = g.version || ""; $("#ePlat").value = g.platform || ""; $("#eRel").value = g.release ? dayOf(g.release) : ""; $("#eStart").value = g.start || ""; $("#eEnd").value = g.end || "";
   $("#eH").value = g.mins ? Math.floor(g.mins / 60) : ""; $("#eM").value = g.mins ? g.mins % 60 : "";
   $("#editDlg").showModal();
 }
@@ -299,7 +306,7 @@ $("#editForm").addEventListener("submit", e => {
   const g = games.find(x => x.id === editing); if (!g) return;
   const a = $("#eStart").value, b = $("#eEnd").value;
   if (a && b && b < a){ $("#eErr").textContent = "A data de fim tem de ser depois da data de início."; return; }
-  g.start = a; g.end = b;
+  g.start = a; g.end = b; g.version = $("#eVer").value.trim(); g.platform = $("#ePlat").value.trim();
   const rl = $("#eRel").value; g.release = rl ? Date.UTC(...rl.split("-").map((v, i) => i === 1 ? v - 1 : +v)) / 1000 : 0;
   g.mins = Math.max(0, (parseInt($("#eH").value) || 0) * 60 + (parseInt($("#eM").value) || 0));
   persist(); render(); $("#editDlg").close();
@@ -323,7 +330,7 @@ function calendarHTML(){
   return out;
 }
 async function backfill(){
-  if (!canSync()) return;
+  if (!proxy()) return;
   const need = games.filter(g => g.status === "wishlist" && g.release === undefined && /^igdb\d+$/.test(g.id));
   if (!need.length) return;
   try{
@@ -374,7 +381,7 @@ $("#view").addEventListener("click", e => {
     const nl = {id:"l" + Date.now(), name:n.trim(), games:[]}; lists.unshift(nl); openList = nl.id; persist(); render();
   }
   else if ("back" in d){ openList = null; render(); }
-  else if ("addgames" in d){ $("#pickQ").value = ""; renderPicker(); $("#pickDlg").showModal(); }
+  else if ("addgames" in d){ $("#pickQ").value = ""; $("#pickWebQ").value = ""; $("#pickWebRes").innerHTML = ""; renderPicker(); $("#pickDlg").showModal(); }
   else if ("rename" in d){ const n = prompt("Novo nome da lista", l.name); if (n && n.trim()){ l.name = n.trim(); persist(); render(); } }
   else if ("dellist" in d){ if (confirm("Apagar esta lista? Os jogos continuam na biblioteca.")){ lists = lists.filter(x => x !== l); openList = null; persist(); render(); } }
   else if (d.mv){ const [i, dir] = d.mv.split(":").map(Number); move(l, i, i + dir); }
@@ -395,6 +402,18 @@ function renderPicker(){
   $("#pickList").innerHTML = rows.length ? rows.map(g => `<div class="res">${thumb(g)}<div><strong>${esc(g.name)}</strong><span class="meta">${STATUS[g.status]}</span></div><button class="btn small" data-pick="${g.id}">Adicionar</button></div>`).join("") : `<p class="help">Não há mais jogos para adicionar.</p>`;
 }
 $("#pickQ").oninput = renderPicker;
+$("#pickStatus").innerHTML = Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+$("#pickStatus").value = "wishlist";
+$("#pickForm").addEventListener("submit", e => { e.preventDefault(); igdbSearch($("#pickWebQ").value.trim(), $("#pickWebRes")); });
+$("#pickWebRes").addEventListener("click", e => {
+  const b = e.target.closest("[data-add]"), l = lists.find(x => x.id === openList); if (!b || !l) return;
+  const g = JSON.parse(b.dataset.add);
+  let x = games.find(y => y.id === g.id);
+  if (!x){ x = {...g, status:$("#pickStatus").value, rating:0, start:"", end:"", mins:0, hundred:false, plat:false}; games.unshift(x); }
+  if (!l.games.includes(x.id)) l.games.push(x.id);
+  persist(); render(); renderPicker();
+  b.textContent = "Adicionado"; b.disabled = true;
+});
 $("#pickList").addEventListener("click", e => {
   const b = e.target.closest("[data-pick]"); if (!b) return;
   const l = lists.find(x => x.id === openList); l.games.push(b.dataset.pick); persist(); render(); renderPicker();
@@ -411,9 +430,8 @@ $("#cfgBtn").onclick = () => { $("#proxy").value = proxy(); $("#synckey").value 
 $("#saveCfg").onclick = () => { store.set(CFG, $("#proxy").value.trim()); store.set(KEYS, $("#synckey").value.trim()); pulled = false; $("#cfgDlg").close(); pull(); };
  
 /* ---- IGDB (via proxy) ---- */
-$("#searchForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  const q = $("#q").value.trim(), box = $("#results");
+$("#searchForm").addEventListener("submit", e => { e.preventDefault(); igdbSearch($("#q").value.trim(), $("#results")); });
+async function igdbSearch(q, box){
   if (!q) return;
   if (!proxy()){ box.innerHTML = `<p class="help">Define primeiro o URL do proxy em Definições.</p>`; return; }
   box.innerHTML = `<p class="help">A procurar…</p>`;
@@ -435,7 +453,7 @@ $("#searchForm").addEventListener("submit", async e => {
   }catch(err){
     box.innerHTML = `<p class="err">Não consegui falar com o proxy (${esc(err.message)}). Confirma o URL em Definições.</p>`;
   }
-});
+}
 $("#results").addEventListener("click", e => {
   const b = e.target.closest("[data-add]"); if (!b) return;
   const g = JSON.parse(b.dataset.add);
