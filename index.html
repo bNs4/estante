@@ -207,9 +207,15 @@ async function pull(){
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
     pulled = true;
-    const local = store.get(UPD, 0);
-    if (Array.isArray(d.games) && d.updated > local){ if (Array.isArray(d.lists)){ lists = d.lists; store.set(LK, lists); } games = migrate(d.games); store.set(KEY, games); store.set(UPD, d.updated); render(); status("Sincronizado."); }
-    else if (local > (d.updated || 0)) await push();
+    const local = store.get(UPD, 0), has = games.length || lists.length, remote = Array.isArray(d.games);
+    if (remote && !local && has){
+      const ids = new Set(d.games.map(g => g.id)), lids = new Set((d.lists || []).map(l => l.id));
+      games = migrate([...d.games, ...games.filter(g => !ids.has(g.id))]);
+      lists = [...(d.lists || []), ...lists.filter(l => !lids.has(l.id))];
+      persist(); render(); status("Sincronizado.");
+    }
+    else if (remote && d.updated > local){ if (Array.isArray(d.lists)){ lists = d.lists; store.set(LK, lists); } games = migrate(d.games); store.set(KEY, games); store.set(UPD, d.updated); render(); status("Sincronizado."); }
+    else if (local > (d.updated || 0) || (!remote && has)){ if (!local) store.set(UPD, Date.now()); await push(); }
     else status("Sincronizado.");
     backfill();
   }catch{ status("Sem ligação ao proxy. Alterações só neste dispositivo por agora."); }
