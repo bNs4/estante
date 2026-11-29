@@ -83,7 +83,7 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
   <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
   <symbol id="i-gem" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 13L2 9ZM11 3 8 9l4 13 4-13-3-6M2 9h20"/></symbol>
 </svg>
-
+ 
 <main id="app" class="wrap">
   <header>
     <div><h1>Estante</h1><p class="meta" id="sync">A tua biblioteca de jogos.</p></div>
@@ -96,7 +96,7 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
   <div class="bar"><input id="filter" type="search" placeholder="Filtrar a minha biblioteca" aria-label="Filtrar biblioteca"></div>
   <div class="grid" id="grid"></div>
 </main>
-
+ 
 <dialog id="addDlg">
   <h2>Adicionar jogo</h2>
   <p class="help" id="addHelp"></p>
@@ -110,7 +110,7 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
   </details>
   <div class="actions"><button class="btn ghost" data-close>Fechar</button></div>
 </dialog>
-
+ 
 <dialog id="editDlg">
   <h2 id="editTitle">Detalhes</h2>
   <form id="editForm">
@@ -125,7 +125,7 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
     <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Guardar</button></div>
   </form>
 </dialog>
-
+ 
 <dialog id="cfgDlg">
   <h2>Definições</h2>
   <label for="proxy">URL do proxy IGDB</label>
@@ -139,20 +139,20 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
     <span><button class="btn ghost" data-close>Cancelar</button> <button class="btn" id="saveCfg">Guardar</button></span>
   </div>
 </dialog>
-
+ 
 <script>
 const KEY = "estante:games", CFG = "estante:proxy";
 const STATUS = {jogar:"A jogar", pausado:"Pausado", jogado:"Jogado", feito:"Terminado", abandonado:"Abandonado", backlog:"Backlog", wishlist:"Wishlist"};
 function migrate(a){ a.forEach(g => { if (g.status === "quero" || !STATUS[g.status]) g.status = "wishlist"; }); return a; }
 const $ = s => document.querySelector(s);
-
+ 
 const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{ alert("Não foi possível guardar no browser."); } }
 };
 let games = migrate(store.get(KEY, []));
 let tab = "jogar";
-
+ 
 /* ---- sincronização (Worker + KV) ---- */
 const KEYS = "estante:key", UPD = "estante:updated";
 const syncKey = () => store.get(KEYS, "");
@@ -186,7 +186,7 @@ async function push(){
   }catch{ status("Falhou a gravar na nuvem. Faz uma alteração para tentar de novo."); }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pull(); });
-
+ 
 /* ---- render ---- */
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 const fmt = n => String(n).replace(".", ",");
@@ -268,7 +268,7 @@ $("#editForm").addEventListener("submit", e => {
   g.mins = Math.max(0, (parseInt($("#eH").value) || 0) * 60 + (parseInt($("#eM").value) || 0));
   persist(); render(); $("#editDlg").close();
 });
-
+ 
 /* ---- diálogos ---- */
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
 const proxy = () => (store.get(CFG, "") || "").replace(/\/$/, "");
@@ -278,7 +278,7 @@ $("#addBtn").onclick = () => {
 };
 $("#cfgBtn").onclick = () => { $("#proxy").value = proxy(); $("#synckey").value = syncKey(); $("#cfgDlg").showModal(); };
 $("#saveCfg").onclick = () => { store.set(CFG, $("#proxy").value.trim()); store.set(KEYS, $("#synckey").value.trim()); pulled = false; $("#cfgDlg").close(); pull(); };
-
+ 
 /* ---- IGDB (via proxy) ---- */
 $("#searchForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -318,7 +318,7 @@ $("#manualForm").addEventListener("submit", e => {
   games.unshift({id:"m" + Date.now(), name:n, cover:"", year:"", platforms:"", status:"wishlist", rating:0, start:"", end:"", mins:0, hundred:false, plat:false});
   persist(); render(); $("#mn").value = ""; $("#addDlg").close();
 });
-
+ 
 /* ---- exportar / importar ---- */
 $("#exportBtn").onclick = () => {
   const a = document.createElement("a");
