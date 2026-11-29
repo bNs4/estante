@@ -34,6 +34,7 @@ header p{margin:6px 0 0;color:var(--muted)}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .chip b{font-weight:800;margin-left:4px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px}
+.bar select{width:auto;flex:1 1 200px}
 .bar input{flex:1 1 220px}
 /* grelha */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px}
@@ -135,8 +136,16 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
     </div>
   </header>
   <div class="counts" id="counts"></div>
-  <div class="bar"><input id="filter" type="search" placeholder="Filtrar a minha biblioteca" aria-label="Filtrar biblioteca"></div>
+  <div class="bar"><input id="filter" type="search" placeholder="Filtrar a minha biblioteca" aria-label="Filtrar biblioteca">
+    <select id="sort" aria-label="Ordenar por">
+      <option value="added">Adicionado (mais recente primeiro)</option>
+      <option value="time">Tempo jogado (maior → menor)</option>
+      <option value="rating">Nota (melhor → pior)</option>
+      <option value="title">Título (A → Z)</option>
+      <option value="release">Lançamento (mais recente → mais antigo)</option>
+    </select></div>
   <div class="grid" id="grid"></div>
+  <div id="more" style="height:1px"></div>
   <div id="view" class="hidden"></div>
 </main>
  
@@ -144,7 +153,7 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
   <h2>Adicionar jogo</h2>
   <p class="help" id="addHelp"></p>
   <form id="searchForm" style="display:flex;gap:8px;margin-top:10px">
-    <input id="q" placeholder="Nome do jogo" aria-label="Nome do jogo"><button class="btn">Procurar</button>
+    <input id="q" placeholder="Nome do jogo (ex.: Judgment 2018)" aria-label="Nome do jogo"><button class="btn">Procurar</button>
   </form>
   <div id="results"></div>
   <details style="margin-top:14px"><summary>Adicionar à mão</summary>
@@ -289,6 +298,31 @@ function extra(g){
   const t = fmtTime(g.mins); if (t) bits.push(t);
   return bits.length ? `<div class="meta">${esc(bits.join(" · "))}</div>` : "";
 }
+/* ---- ordenação e carregamento progressivo ---- */
+const SORT_KEY = "estante:sort";
+let sorts = store.get(SORT_KEY, {});
+const DEF_SORT = {todos:"added", jogar:"added", pausado:"added", jogado:"title", feito:"title", abandonado:"title", backlog:"title", wishlist:"release"};
+const sortOf = t => sorts[t] || DEF_SORT[t] || "added";
+const CMP = {
+  time: (a, b) => (b.mins || 0) - (a.mins || 0),
+  rating: (a, b) => (b.rating || 0) - (a.rating || 0),
+  title: (a, b) => a.name.localeCompare(b.name, "pt", {sensitivity:"base", numeric:true}),
+  release: (a, b) => (b.release || 0) - (a.release || 0)
+};
+const sortGames = (l, m) => CMP[m] ? [...l].sort(CMP[m]) : l;   // "added": a ordem da lista (último adicionado primeiro)
+let viewList = [], shown = 0, lastKey = "";
+const gridCols = () => { const c = getComputedStyle($("#grid")).gridTemplateColumns; return Math.max(1, c && c !== "none" ? c.split(" ").length : 4); };
+const batch = () => gridCols() * 5;                              // 5 linhas de cada vez
+function showMore(){
+  if (shown >= viewList.length) return;
+  const next = viewList.slice(shown, shown + batch());
+  $("#grid").insertAdjacentHTML("beforeend", next.map(cardHTML).join(""));
+  shown += next.length;
+  if (shown < viewList.length){ io.unobserve($("#more")); io.observe($("#more")); }
+}
+const io = "IntersectionObserver" in window ? new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) showMore(); }, {rootMargin:"600px"}) : null;
+$("#sort").onchange = () => { sorts[tab] = $("#sort").value; store.set(SORT_KEY, sorts); render(); };
+ 
 function render(){
   const counts = {todos: games.length, calendario: upcoming().length, listas: lists.length};
   Object.keys(STATUS).forEach(k => counts[k] = games.filter(g => g.status === k).length);
@@ -296,10 +330,19 @@ function render(){
   $("#counts").innerHTML = TABS.map(([k, l]) => `<button class="chip${k === "calendario" || k === "listas" ? " alt" : ""}" data-tab="${k}" aria-pressed="${tab===k}">${l}<b>${counts[k]}</b></button>`).join("");
   const custom = tab === "calendario" || tab === "listas";
   $(".bar").classList.toggle("hidden", custom); $("#grid").classList.toggle("hidden", custom); $("#view").classList.toggle("hidden", !custom);
-  if (custom){ $("#view").innerHTML = tab === "calendario" ? calendarHTML() : listsHTML(); return; }
-  const f = $("#filter").value.trim().toLowerCase();
-  const list = games.filter(g => (tab==="todos" || g.status===tab) && (!f || g.name.toLowerCase().includes(f)));
-  $("#grid").innerHTML = list.length ? list.map(g => `
+  if (custom){ viewList = []; shown = 0; lastKey = ""; if (io) io.unobserve($("#more")); $("#view").innerHTML = tab === "calendario" ? calendarHTML() : listsHTML(); return; }
+  const f = $("#filter").value.trim().toLowerCase(), mode = sortOf(tab);
+  $("#sort").value = mode;
+  const list = sortGames(games.filter(g => (tab === "todos" || g.status === tab) && (!f || g.name.toLowerCase().includes(f))), mode);
+  const key = tab + "|" + f + "|" + mode, keep = key === lastKey ? shown : 0;
+  if (lastKey && key !== lastKey) window.scrollTo(0, 0);
+  lastKey = key; viewList = list;
+  if (!list.length){ $("#grid").innerHTML = `<div class="empty">${games.length ? "Nenhum jogo com este filtro." : "A estante está vazia. Carrega em “Adicionar jogo” para começar."}</div>`; shown = 0; return; }
+  const first = list.slice(0, io ? Math.max(batch(), keep) : list.length);
+  $("#grid").innerHTML = first.map(cardHTML).join(""); shown = first.length;
+  if (io){ io.unobserve($("#more")); io.observe($("#more")); }
+}
+const cardHTML = g => `
     <article class="card" data-id="${g.id}">
       ${g.cover ? `<img class="cover" src="${esc(g.cover)}" alt="Capa de ${esc(g.name)}" loading="lazy">` : `<div class="noc">${esc(g.name)}</div>`}
       <span class="badge" style="background:var(--s-${g.status})">${STATUS[g.status]}</span>
@@ -320,9 +363,7 @@ function render(){
           <button class="btn ghost small" data-del="${g.id}" aria-label="Remover ${esc(g.name)}">✕</button>
         </div>
       </div>
-    </article>`).join("")
-    : `<div class="empty">${games.length ? "Nenhum jogo com este filtro." : "A estante está vazia. Carrega em “Adicionar jogo” para começar."}</div>`;
-}
+    </article>`;
 $("#counts").onclick = e => { const b = e.target.closest("[data-tab]"); if (b){ tab = b.dataset.tab; openList = null; render(); } };
 $("#filter").oninput = render;
 $("#grid").addEventListener("change", e => {
@@ -394,15 +435,18 @@ function calendarHTML(){
 }
 async function backfill(){
   if (!proxy()) return;
-  const need = games.filter(g => g.status === "wishlist" && g.release === undefined && /^igdb\d+$/.test(g.id));
-  if (!need.length) return;
-  try{
-    const r = await fetch(proxy() + "/games", {method:"POST", headers:hdr(), body:`fields first_release_date; where id = (${need.map(g => g.id.slice(4)).join(",")}); limit 500;`});
-    if (!r.ok) return;
-    const m = Object.fromEntries((await r.json()).map(x => [x.id, x.first_release_date || 0]));
-    need.forEach(g => g.release = m[g.id.slice(4)] || 0);
-    persist(); render();
-  }catch{}
+  const need = games.filter(g => g.release === undefined && /^igdb\d+$/.test(g.id));
+  for (let i = 0; i < need.length; i += 100){
+    const part = need.slice(i, i + 100);
+    try{
+      const r = await fetch(proxy() + "/games", {method:"POST", headers:hdr(), body:`fields first_release_date; where id = (${part.map(g => g.id.slice(4)).join(",")}); limit 100;`});
+      if (!r.ok) return;
+      const m = Object.fromEntries((await r.json()).map(x => [x.id, x.first_release_date || 0]));
+      part.forEach(g => g.release = m[g.id.slice(4)] || 0);
+      persist(); render();
+    }catch{ return; }
+    await new Promise(r => setTimeout(r, 300));
+  }
 }
  
 /* ---- listas ---- */
@@ -496,11 +540,7 @@ $("#bulkGo").onclick = async () => {
   for (let i = 0; i < names.length; i++){
     out.textContent = `A importar ${i + 1} de ${names.length}…`;
     try{
-      const q = `search "${names[i].replace(/["\\]/g, "")}"; fields name,cover.image_id,first_release_date,platforms.abbreviation; where game_type = (0,8,9,10,11); limit 1;`;
-      const r = await fetch(proxy() + "/games", {method:"POST", headers:hdr(), body:q});
-      if (r.status === 401){ out.textContent = "Chave de sincronização em falta ou errada. Confirma-a em Definições."; miss.push(...names.slice(i)); break; }
-      if (!r.ok) throw new Error(r.status);
-      const [g] = await r.json();
+      const g = await bestMatch(names[i]);
       if (!g){ miss.push(names[i]); continue; }
       const id = "igdb" + g.id;
       if (games.some(x => x.id === id)){ had++; continue; }
@@ -510,7 +550,10 @@ $("#bulkGo").onclick = async () => {
         platforms:(g.platforms || []).map(p => p.abbreviation).filter(Boolean).slice(0, 4).join(", "), release:g.first_release_date || 0});
       added++;
       if (added % 20 === 0){ persist(); render(); }
-    }catch{ miss.push(names[i]); }
+    }catch(err){
+      if (err.message === "401"){ out.textContent = "Chave de sincronização em falta ou errada. Confirma-a em Definições."; miss.push(...names.slice(i)); break; }
+      miss.push(names[i]);
+    }
     await new Promise(r => setTimeout(r, 300));
   }
   persist(); render(); btn.disabled = false;
@@ -530,17 +573,65 @@ $("#saveCfg").onclick = () => { store.set(CFG, $("#proxy").value.trim()); store.
  
 /* ---- IGDB (via proxy) ---- */
 $("#searchForm").addEventListener("submit", e => { e.preventDefault(); igdbSearch($("#q").value.trim(), $("#results")); });
+/* ---- motor de pesquisa IGDB ---- */
+const IGDB_T = "game_type = (0,8,9,10,11)";
+const GF = "fields name,cover.image_id,first_release_date,platforms.abbreviation,total_rating_count;";
+const norm = x => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const pop = g => g.total_rating_count || 0;
+const byPop = a => [...(a || [])].sort((x, y) => pop(y) - pop(x));
+// "Judgment 2018", "Judgment (2018)" ou "Judgment, 2018": o ano passa a filtro
+function parseQ(raw){
+  const full = raw.trim().replace(/["\\]/g, "");
+  const m = full.match(/^(.*?)\s*(?:[(\[]\s*((?:19|20)\d{2})\s*[)\]]|[,\-–\/]\s*((?:19|20)\d{2})|\s((?:19|20)\d{2}))\s*$/);
+  if (m && m[1].trim().length >= 2) return {q:m[1].trim(), year:+(m[2] || m[3] || m[4]), full};
+  return {q:full, year:null, full};
+}
+const yearClause = y => y ? ` & first_release_date >= ${Date.UTC(y, 0, 1) / 1000} & first_release_date < ${Date.UTC(y + 1, 0, 1) / 1000}` : "";
+async function igdb(body){
+  const r = await fetch(proxy() + "/games", {method:"POST", headers:hdr(), body});
+  if (r.status === 401) throw new Error("401");
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+// Pesquisa completa: relevância + contém o texto + parecido pelo início (apanha erros como "Judgement") + filtro de ano
+async function searchGames(raw){
+  const {q, year, full} = parseQ(raw), yr = yearClause(year);
+  const first = q.split(/\s+/)[0], pre = first.length >= 5 ? first.slice(0, 4) : "";
+  const jobs = {
+    A: igdb(`search "${full}"; ${GF} where ${IGDB_T}; limit 20;`),
+    B: year ? igdb(`search "${q}"; ${GF} where ${IGDB_T}${yr}; limit 20;`) : null,
+    C: igdb(`${GF} where name ~ *"${q}"* & ${IGDB_T}${yr}; limit 50;`),
+    D: pre ? igdb(`${GF} where name ~ *"${pre}"* & ${IGDB_T}${yr}; limit 50;`) : null
+  };
+  const keys = Object.keys(jobs), out = {};
+  const done = await Promise.allSettled(keys.map(k => jobs[k] || Promise.resolve([])));
+  done.forEach((d, i) => out[keys[i]] = d.status === "fulfilled" ? d.value : null);
+  const bad = done.find(d => d.status === "rejected" && d.reason.message === "401"); if (bad) throw bad.reason;
+  if (done.every(d => d.status === "rejected")) throw done[0].reason;
+  const A = out.A || [], B = byPop(out.B), C = byPop(out.C), D = byPop(out.D);
+  const yearInTitle = year && A.some(g => g.name.includes(String(year)));
+  const order = year && !yearInTitle ? [B, A, C, D] : [A, B, C, D];
+  const seen = new Set(), list = [];
+  order.flat().forEach(g => { if (!seen.has(g.id)){ seen.add(g.id); list.push(g); } });
+  const ex = list.filter(g => [norm(q), norm(full)].includes(norm(g.name)));
+  return [...ex, ...list.filter(g => !ex.includes(g))].slice(0, 15);
+}
+// Para a importação em massa: um só resultado, o mais certo
+async function bestMatch(raw){
+  const {q, year, full} = parseQ(raw), isEx = g => [norm(q), norm(full)].includes(norm(g.name));
+  const list = await igdb(`search "${full}"; ${GF} where ${IGDB_T}; limit 5;`);
+  const ex = list.find(isEx); if (ex) return ex;
+  if (year){ const l2 = await igdb(`search "${q}"; ${GF} where ${IGDB_T}${yearClause(year)}; limit 5;`); const e2 = l2.find(isEx) || l2[0]; if (e2) return e2; }
+  return list[0] || null;
+}
+ 
 async function igdbSearch(q, box){
   if (!q) return;
   if (!proxy()){ box.innerHTML = `<p class="help">Define primeiro o URL do proxy em Definições.</p>`; return; }
   box.innerHTML = `<p class="help">A procurar…</p>`;
-  const body = `search "${q.replace(/["\\]/g, "")}"; fields name,cover.image_id,first_release_date,platforms.abbreviation; where game_type = (0,8,9,10,11); limit 12;`;
   try{
-    const r = await fetch(proxy() + "/games", {method:"POST", headers:hdr(), body});
-    if (r.status === 401){ box.innerHTML = `<p class="err">Chave de sincronização em falta ou errada. Confirma-a em Definições.</p>`; return; }
-    if (!r.ok) throw new Error(r.status);
-    const data = await r.json();
-    if (!data.length){ box.innerHTML = `<p class="help">Sem resultados para “${esc(q)}”.</p>`; return; }
+    const data = await searchGames(q);
+    if (!data.length){ box.innerHTML = `<p class="help">Sem resultados para “${esc(q)}”. Tenta só uma parte do nome.</p>`; return; }
     box.innerHTML = data.map(g => {
       const cover = g.cover ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${g.cover.image_id}.jpg` : "";
       const year = g.first_release_date ? new Date(g.first_release_date * 1000).getFullYear() : "";
@@ -550,7 +641,9 @@ async function igdbSearch(q, box){
         <button class="btn small" data-add='${esc(JSON.stringify({id:"igdb"+g.id, name:g.name, cover, year, platforms:plats, release:g.first_release_date||0}))}'>Adicionar</button></div>`;
     }).join("");
   }catch(err){
-    box.innerHTML = `<p class="err">Não consegui falar com o proxy (${esc(err.message)}). Confirma o URL em Definições.</p>`;
+    box.innerHTML = err.message === "401"
+      ? `<p class="err">Chave de sincronização em falta ou errada. Confirma-a em Definições.</p>`
+      : `<p class="err">Não consegui falar com o proxy (${esc(err.message)}). Confirma o URL em Definições.</p>`;
   }
 }
 $("#results").addEventListener("click", e => {
