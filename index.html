@@ -93,6 +93,30 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
 .help code{background:var(--bg);padding:1px 5px;border-radius:5px}
 .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 @media (prefers-reduced-motion:no-preference){.card{transition:transform .15s}.card:hover{transform:translateY(-3px)}}
+.mob,.mrate{display:none}
+@media (max-width:640px){
+  .wrap{padding:14px 10px 50px}
+  h1{font-size:2rem}
+  header{margin-bottom:14px}
+  .counts{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;scrollbar-width:none;margin-right:-10px}
+  .counts::-webkit-scrollbar{display:none}
+  .chip{flex:none;white-space:nowrap;padding:5px 12px}
+  .grid{grid-template-columns:repeat(4,1fr);gap:8px}
+  .card h3{font-size:.7rem;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .card .info{padding:5px 6px 7px;gap:2px}
+  .card:not(.li) .info>:not(h3):not(.mrate){display:none}
+  .card .mrate{display:block;font-size:.7rem;color:var(--muted);font-weight:600}
+  .badge{top:4px;left:4px;font-size:.55rem;padding:1px 6px}
+  .trophies{top:24px;right:4px;flex-direction:column;gap:3px}
+  .tr{width:20px;height:20px;padding:3px}
+  .li .row{gap:2px}
+  .li .row .btn{flex:1;padding:4px 0;font-size:.7rem}
+  .noc{font-size:.7rem;padding:6px}
+  .card:not(.li){cursor:pointer}
+  .mob{display:block}
+  #eRating .star{--sz:36px}
+  dialog{padding:16px}
+}
 </style>
 </head>
 <body>
@@ -133,6 +157,11 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
 <dialog id="editDlg">
   <h2 id="editTitle">Detalhes</h2>
   <form id="editForm">
+    <div class="mob">
+      <label for="eStatus">Estado</label><select id="eStatus"></select>
+      <label>Nota</label><div class="rating" id="eRating"></div>
+      <div class="tog" id="eTog" style="margin-top:12px"></div>
+    </div>
     <label for="eRel">Data de lançamento</label><input id="eRel" type="date">
     <label for="eStart">Data de início</label><input id="eStart" type="date">
     <label for="eEnd">Data de fim</label><input id="eEnd" type="date">
@@ -143,6 +172,7 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
     </div>
     <label for="eVer">Versão</label><input id="eVer" maxlength="60" autocomplete="off">
     <label for="ePlat">Plataforma</label><input id="ePlat" maxlength="60" autocomplete="off">
+    <div class="mob"><button type="button" class="btn ghost" id="eDel" style="width:100%;margin-top:14px">Remover da biblioteca</button></div>
     <p class="err" id="eErr" role="alert"></p>
     <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Guardar</button></div>
   </form>
@@ -153,9 +183,8 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
   <input id="pickQ" type="search" placeholder="Procurar na biblioteca" aria-label="Procurar na biblioteca" style="margin:10px 0">
   <div class="pick" id="pickList"></div>
   <h3 style="margin:16px 0 4px;font-size:1rem">Não está na biblioteca?</h3>
-  <p class="help" style="margin:0 0 8px">Procura no IGDB. O jogo entra também na biblioteca com o estado que escolheres.</p>
+  <p class="help" style="margin:0 0 8px">Procura no IGDB. O jogo fica só nesta lista e não entra na biblioteca.</p>
   <form id="pickForm" style="display:flex;gap:8px"><input id="pickWebQ" placeholder="Nome do jogo" aria-label="Procurar no IGDB"><button class="btn">Procurar</button></form>
-  <label for="pickStatus">Estado na biblioteca</label><select id="pickStatus"></select>
   <div id="pickWebRes"></div>
   <div class="actions"><button class="btn ghost" data-close>Fechar</button></div>
 </dialog>
@@ -262,12 +291,13 @@ function render(){
   const f = $("#filter").value.trim().toLowerCase();
   const list = games.filter(g => (tab==="todos" || g.status===tab) && (!f || g.name.toLowerCase().includes(f)));
   $("#grid").innerHTML = list.length ? list.map(g => `
-    <article class="card">
+    <article class="card" data-id="${g.id}">
       ${g.cover ? `<img class="cover" src="${esc(g.cover)}" alt="Capa de ${esc(g.name)}" loading="lazy">` : `<div class="noc">${esc(g.name)}</div>`}
       <span class="badge" style="background:var(--s-${g.status})">${STATUS[g.status]}</span>
       <div class="trophies">${g.hundred ? ico("i-trophy", "ic tr").replace('class="', 'style="color:var(--gold)" class="') : ""}${g.plat ? ico("i-gem", "ic tr").replace('class="', 'style="color:var(--plat)" class="') : ""}</div>
       <div class="info">
         <h3>${esc(g.name)}</h3>
+        <span class="mrate">${g.rating ? "★ " + fmt(g.rating) : ""}</span>
         <div class="meta">${esc([g.year, g.platform || g.platforms].filter(Boolean).join(" · ") || "Sem detalhes")}</div>
         <div class="rating" role="group" aria-label="Nota">${stars(g)}<span class="num">${g.rating ? fmt(g.rating) : ""}</span></div>
         ${extra(g)}
@@ -291,18 +321,36 @@ $("#grid").addEventListener("change", e => {
   const g = games.find(x => x.id === id); g.status = e.target.value; persist(); render();
 });
 $("#grid").addEventListener("click", e => {
-  const t = e.target.closest("[data-rate],[data-flag],[data-edit],[data-del]"); if (!t) return;
+  const t = e.target.closest("[data-rate],[data-flag],[data-edit],[data-del]");
+  if (!t){ const c = e.target.closest(".card[data-id]"); if (c && mobile()) openEdit(c.dataset.id); return; }
   const d = t.dataset, find = id => games.find(x => x.id === id);
   if (d.rate){ const [id, n] = d.rate.split(":"), g = find(id), v = parseFloat(n); g.rating = g.rating === v ? 0 : v; persist(); render(); }
   else if (d.flag){ const [id, k] = d.flag.split(":"), g = find(id); g[k] = !g[k]; persist(); render(); }
   else if (d.edit) openEdit(d.edit);
   else if (d.del && confirm("Remover este jogo da estante?")){ games = games.filter(x => x.id !== d.del); lists.forEach(l => l.games = l.games.filter(i => i !== d.del)); persist(); render(); }
 });
+const mobile = () => !!window.matchMedia && matchMedia("(max-width:640px)").matches;
+function renderEditExtras(g){
+  $("#eStatus").innerHTML = Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === g.status ? "selected" : ""}>${v}</option>`).join("");
+  $("#eRating").innerHTML = stars(g) + `<span class="num">${g.rating ? fmt(g.rating) : ""}</span>`;
+  $("#eTog").innerHTML = `<button type="button" class="t gold" data-flag="${g.id}:hundred" aria-pressed="${!!g.hundred}">${ico("i-trophy")}100%</button><button type="button" class="t plat" data-flag="${g.id}:plat" aria-pressed="${!!g.plat}">${ico("i-gem")}Platina</button>`;
+}
+$("#editDlg").addEventListener("click", e => {
+  const t = e.target.closest("[data-rate],[data-flag]"), g = games.find(x => x.id === editing); if (!t || !g) return;
+  if (t.dataset.rate){ const v = parseFloat(t.dataset.rate.split(":")[1]); g.rating = g.rating === v ? 0 : v; }
+  else { const k = t.dataset.flag.split(":")[1]; g[k] = !g[k]; }
+  persist(); render(); renderEditExtras(g);
+});
+$("#eStatus").onchange = () => { const g = games.find(x => x.id === editing); if (g){ g.status = $("#eStatus").value; persist(); render(); } };
+$("#eDel").onclick = () => {
+  const g = games.find(x => x.id === editing);
+  if (g && confirm("Remover este jogo da estante?")){ games = games.filter(x => x.id !== editing); lists.forEach(l => l.games = l.games.filter(i => i !== editing)); persist(); $("#editDlg").close(); render(); }
+};
 let editing = null;
 function openEdit(id){
   const g = games.find(x => x.id === id); if (!g) return;
   editing = id; $("#eErr").textContent = "";
-  $("#editTitle").textContent = g.name;
+  $("#editTitle").textContent = g.name; renderEditExtras(g);
   $("#eVer").value = g.version || ""; $("#ePlat").value = g.platform || ""; $("#eRel").value = g.release ? dayOf(g.release) : ""; $("#eStart").value = g.start || ""; $("#eEnd").value = g.end || "";
   $("#eH").value = g.mins ? Math.floor(g.mins / 60) : ""; $("#eM").value = g.mins ? g.mins % 60 : "";
   $("#editDlg").showModal();
@@ -350,20 +398,21 @@ async function backfill(){
  
 /* ---- listas ---- */
 const byId = id => games.find(g => g.id === id);
+const inLib = (l, id) => byId(id) || (l.ext && l.ext[id]);
 const count = n => n + (n === 1 ? " jogo" : " jogos");
 function listsHTML(){
   const l = lists.find(x => x.id === openList);
   if (l) return listDetailHTML(l);
   openList = null;
   const tiles = lists.map(l => {
-    const gs = l.games.map(byId).filter(Boolean);
+    const gs = l.games.map(id => inLib(l, id)).filter(Boolean);
     return `<button class="ltile" data-open="${l.id}"><div class="stack">${gs.slice(0, 5).map((g, i) => thumb(g).replace(/^<(\w+)/, `<$1 style="z-index:${5 - i}"`)).join("") || `<span class="ph" style="width:100%"></span>`}</div><h3>${esc(l.name)}</h3><span class="meta">${count(gs.length)}</span></button>`;
   }).join("");
   return `<div class="bar2"><button class="btn" data-newlist>Nova lista</button></div><div class="lgrid">${tiles || `<div class="empty">Ainda não tens listas. Carrega em “Nova lista” para criar a primeira.</div>`}</div>`;
 }
 function listDetailHTML(l){
-  l.games = l.games.filter(byId);
-  const gs = l.games.map(byId);
+  l.games = l.games.filter(id => inLib(l, id));
+  const gs = l.games.map(id => inLib(l, id));
   return `<div class="bar2"><button class="btn ghost small" data-back>← Listas</button></div>
     <h2 class="ltitle">${esc(l.name)}</h2><p class="meta">${count(gs.length)}</p>
     <div class="bar2"><button class="btn small" data-addgames>Adicionar jogos</button><button class="btn ghost small" data-rename>Mudar nome</button><button class="btn ghost small" data-dellist>Apagar lista</button></div>
@@ -391,7 +440,7 @@ $("#view").addEventListener("click", e => {
   else if ("rename" in d){ const n = prompt("Novo nome da lista", l.name); if (n && n.trim()){ l.name = n.trim(); persist(); render(); } }
   else if ("dellist" in d){ if (confirm("Apagar esta lista? Os jogos continuam na biblioteca.")){ lists = lists.filter(x => x !== l); openList = null; persist(); render(); } }
   else if (d.mv){ const [i, dir] = d.mv.split(":").map(Number); move(l, i, i + dir); }
-  else if (d.rm){ l.games = l.games.filter(x => x !== d.rm); persist(); render(); }
+  else if (d.rm){ l.games = l.games.filter(x => x !== d.rm); if (l.ext) delete l.ext[d.rm]; persist(); render(); }
 });
 let dragIdx = null;
 $("#view").addEventListener("dragstart", e => { const c = e.target.closest("[data-idx]"); if (c){ dragIdx = +c.dataset.idx; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); } });
@@ -408,15 +457,14 @@ function renderPicker(){
   $("#pickList").innerHTML = rows.length ? rows.map(g => `<div class="res">${thumb(g)}<div><strong>${esc(g.name)}</strong><span class="meta">${STATUS[g.status]}</span></div><button class="btn small" data-pick="${g.id}">Adicionar</button></div>`).join("") : `<p class="help">Não há mais jogos para adicionar.</p>`;
 }
 $("#pickQ").oninput = renderPicker;
-$("#pickStatus").innerHTML = Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
-$("#pickStatus").value = "wishlist";
 $("#pickForm").addEventListener("submit", e => { e.preventDefault(); igdbSearch($("#pickWebQ").value.trim(), $("#pickWebRes")); });
 $("#pickWebRes").addEventListener("click", e => {
   const b = e.target.closest("[data-add]"), l = lists.find(x => x.id === openList); if (!b || !l) return;
   const g = JSON.parse(b.dataset.add);
-  let x = games.find(y => y.id === g.id);
-  if (!x){ x = {...g, status:$("#pickStatus").value, rating:0, start:"", end:"", mins:0, hundred:false, plat:false}; games.unshift(x); }
-  if (!l.games.includes(x.id)) l.games.push(x.id);
+  if (!l.games.includes(g.id)){
+    l.games.push(g.id);
+    if (!byId(g.id)){ l.ext = l.ext || {}; l.ext[g.id] = {id:g.id, name:g.name, cover:g.cover, year:g.year, platforms:g.platforms}; }
+  }
   persist(); render(); renderPicker();
   b.textContent = "Adicionado"; b.disabled = true;
 });
@@ -464,13 +512,13 @@ $("#results").addEventListener("click", e => {
   const b = e.target.closest("[data-add]"); if (!b) return;
   const g = JSON.parse(b.dataset.add);
   if (games.some(x => x.id === g.id)){ b.textContent = "Já existe"; b.disabled = true; return; }
-  games.unshift({...g, status:"wishlist", rating:0, start:"", end:"", mins:0, hundred:false, plat:false}); persist(); render();
-  b.textContent = "Adicionado à Wishlist"; b.disabled = true;
+  games.unshift({...g, status:"jogar", rating:0, start:"", end:"", mins:0, hundred:false, plat:false}); persist(); render();
+  b.textContent = "Adicionado"; b.disabled = true;
 });
 $("#manualForm").addEventListener("submit", e => {
   e.preventDefault();
   const n = $("#mn").value.trim(); if (!n) return;
-  games.unshift({id:"m" + Date.now(), name:n, cover:"", year:"", platforms:"", status:"wishlist", rating:0, start:"", end:"", mins:0, hundred:false, plat:false});
+  games.unshift({id:"m" + Date.now(), name:n, cover:"", year:"", platforms:"", status:"jogar", rating:0, start:"", end:"", mins:0, hundred:false, plat:false});
   persist(); render(); $("#mn").value = ""; $("#addDlg").close();
 });
  
