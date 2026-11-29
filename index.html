@@ -37,7 +37,7 @@ header p{margin:6px 0 0;color:var(--muted)}
 .bar select{width:auto;flex:1 1 200px}
 .bar input{flex:1 1 220px}
 /* grelha */
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px}
+.grid{display:grid;grid-template-columns:repeat(8,1fr);gap:10px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;position:relative}
 .cover{aspect-ratio:3/4;background:var(--line);object-fit:cover;width:100%;display:block}
 .noc{aspect-ratio:3/4;display:grid;place-items:center;padding:12px;text-align:center;color:var(--muted);background:var(--line);font-weight:600}
@@ -94,7 +94,22 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
 .help code{background:var(--bg);padding:1px 5px;border-radius:5px}
 .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 @media (prefers-reduced-motion:no-preference){.card{transition:transform .15s}.card:hover{transform:translateY(-3px)}}
-.mob,.mrate{display:none}
+/* cartões compactos (computador e telemóvel): tudo o resto abre ao clicar na capa */
+.card h3{font-size:.72rem;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .info{padding:5px 6px 7px;gap:2px}
+.card:not(.li) .info>:not(h3):not(.mrate){display:none}
+.card .mrate{display:block;font-size:.7rem;color:var(--muted);font-weight:600;min-height:1em}
+.badge{top:4px;left:4px;font-size:.55rem;padding:1px 6px}
+.trophies{top:24px;right:4px;flex-direction:column;gap:3px}
+.tr{width:20px;height:20px;padding:3px}
+.li .row{gap:2px}
+.li .row .btn{flex:1;padding:4px 0;font-size:.7rem}
+.noc{font-size:.7rem;padding:6px}
+.card:not(.li){cursor:pointer}
+#eRating .star{--sz:36px}
+.cols3,.cols2{display:grid;gap:0 10px}
+.cols3{grid-template-columns:repeat(3,1fr)}
+.cols2{grid-template-columns:repeat(2,1fr)}
 @media (max-width:640px){
   .wrap{padding:14px 10px 50px}
   h1{font-size:2rem}
@@ -103,20 +118,8 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
   .counts::-webkit-scrollbar{display:none}
   .chip{flex:none;white-space:nowrap;padding:5px 12px}
   .grid{grid-template-columns:repeat(4,1fr);gap:8px}
-  .card h3{font-size:.7rem;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .card .info{padding:5px 6px 7px;gap:2px}
-  .card:not(.li) .info>:not(h3):not(.mrate){display:none}
-  .card .mrate{display:block;font-size:.7rem;color:var(--muted);font-weight:600}
-  .badge{top:4px;left:4px;font-size:.55rem;padding:1px 6px}
-  .trophies{top:24px;right:4px;flex-direction:column;gap:3px}
-  .tr{width:20px;height:20px;padding:3px}
-  .li .row{gap:2px}
-  .li .row .btn{flex:1;padding:4px 0;font-size:.7rem}
-  .noc{font-size:.7rem;padding:6px}
-  .card:not(.li){cursor:pointer}
-  .mob{display:block}
-  #eRating .star{--sz:36px}
   dialog{padding:16px}
+  .cols3,.cols2{grid-template-columns:1fr}
 }
 </style>
 </head>
@@ -171,16 +174,20 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
       <label>Nota</label><div class="rating" id="eRating"></div>
       <div class="tog" id="eTog" style="margin-top:12px"></div>
     </div>
-    <label for="eRel">Data de lançamento</label><input id="eRel" type="date">
-    <label for="eStart">Data de início</label><input id="eStart" type="date">
-    <label for="eEnd">Data de fim</label><input id="eEnd" type="date">
+    <div class="cols3">
+      <div><label for="eRel">Lançamento</label><input id="eRel" type="date"></div>
+      <div><label for="eStart">Início</label><input id="eStart" type="date"></div>
+      <div><label for="eEnd">Fim</label><input id="eEnd" type="date"></div>
+    </div>
     <label for="eH">Tempo jogado</label>
     <div style="display:flex;gap:8px;align-items:center">
       <input id="eH" type="number" min="0" step="1" placeholder="0" style="max-width:110px"> <span>h</span>
       <input id="eM" type="number" min="0" max="59" step="1" placeholder="0" aria-label="Minutos" style="max-width:110px"> <span>min</span>
     </div>
-    <label for="eVer">Versão</label><input id="eVer" maxlength="60" autocomplete="off">
-    <label for="ePlat">Plataforma</label><input id="ePlat" maxlength="60" autocomplete="off">
+    <div class="cols2">
+      <div><label for="eVer">Versão</label><input id="eVer" maxlength="60" autocomplete="off"></div>
+      <div><label for="ePlat">Plataforma</label><input id="ePlat" maxlength="60" autocomplete="off"></div>
+    </div>
     <div class="mob"><button type="button" class="btn ghost" id="eDel" style="width:100%;margin-top:14px">Remover da biblioteca</button></div>
     <p class="err" id="eErr" role="alert"></p>
     <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">Guardar</button></div>
@@ -343,7 +350,7 @@ function render(){
   if (io){ io.unobserve($("#more")); io.observe($("#more")); }
 }
 const cardHTML = g => `
-    <article class="card" data-id="${g.id}">
+    <article class="card" data-id="${g.id}" tabindex="0" role="button" title="${esc(g.name)}">
       ${g.cover ? `<img class="cover" src="${esc(g.cover)}" alt="Capa de ${esc(g.name)}" loading="lazy">` : `<div class="noc">${esc(g.name)}</div>`}
       <span class="badge" style="background:var(--s-${g.status})">${STATUS[g.status]}</span>
       <div class="trophies">${g.hundred ? ico("i-trophy", "ic tr").replace('class="', 'style="color:var(--gold)" class="') : ""}${g.plat ? ico("i-gem", "ic tr").replace('class="', 'style="color:var(--plat)" class="') : ""}</div>
@@ -370,9 +377,13 @@ $("#grid").addEventListener("change", e => {
   const id = e.target.dataset.status; if (!id) return;
   const g = games.find(x => x.id === id); g.status = e.target.value; persist(); render();
 });
+$("#grid").addEventListener("keydown", e => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const c = e.target.closest(".card[data-id]"); if (c && e.target === c){ e.preventDefault(); openEdit(c.dataset.id); }
+});
 $("#grid").addEventListener("click", e => {
   const t = e.target.closest("[data-rate],[data-flag],[data-edit],[data-del]");
-  if (!t){ const c = e.target.closest(".card[data-id]"); if (c && mobile()) openEdit(c.dataset.id); return; }
+  if (!t){ const c = e.target.closest(".card[data-id]"); if (c) openEdit(c.dataset.id); return; }
   const d = t.dataset, find = id => games.find(x => x.id === id);
   if (d.rate){ const [id, n] = d.rate.split(":"), g = find(id), v = parseFloat(n); g.rating = g.rating === v ? 0 : v; persist(); render(); }
   else if (d.flag){ const [id, k] = d.flag.split(":"), g = find(id); g[k] = !g[k]; persist(); render(); }
