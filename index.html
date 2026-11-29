@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estante de jogos</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎮</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eceef5;--surface:#fff;--ink:#1b1f3b;--muted:#6a6f8c;--line:#d5d8e6;--accent:#3d4eea;--accent-ink:#fff;
+--s-quero:#8a5cf6;--s-jogar:#e8870e;--s-feito:#169c63;--s-abandonado:#c2414f;--r:10px}
+@media (prefers-color-scheme:dark){:root{--bg:#12142a;--surface:#1c1f3d;--ink:#eceefc;--muted:#9a9fc4;--line:#323665;--accent:#7a89ff;--accent-ink:#12142a}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:"Bricolage Grotesque",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5;min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.hidden{display:none!important}
+.wrap{max-width:1000px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:2.6rem;font-weight:800;letter-spacing:-.03em;margin:0;line-height:1}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:var(--r);padding:9px 16px;font-weight:600;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.small{padding:5px 10px;font-size:.85rem}
+input,select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:9px 12px;width:100%}
+label{display:block;font-size:.9rem;color:var(--muted);margin:12px 0 4px}
+/* erros */
+.err{color:var(--s-abandonado);font-size:.9rem;min-height:1.3em;margin:10px 0 0}
+/* topo */
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+header p{margin:6px 0 0;color:var(--muted)}
+.counts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:6px 14px;cursor:pointer;font-weight:600;font-size:.9rem}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip b{font-weight:800;margin-left:4px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px}
+.bar input{flex:1 1 220px}
+/* grelha */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.cover{aspect-ratio:3/4;background:var(--line);object-fit:cover;width:100%;display:block}
+.noc{aspect-ratio:3/4;display:grid;place-items:center;padding:12px;text-align:center;color:var(--muted);background:var(--line);font-weight:600}
+.badge{position:absolute;top:8px;left:8px;color:#fff;font-size:.75rem;font-weight:600;padding:2px 9px;border-radius:99px}
+.info{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.info h3{margin:0;font-size:.95rem;line-height:1.25}
+.meta{color:var(--muted);font-size:.8rem}
+.stars{color:var(--s-jogar);letter-spacing:1px}
+.row{display:flex;gap:6px;margin-top:auto}
+.row select{padding:5px 8px;font-size:.85rem}
+.empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:50px 10px}
+/* modal */
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:22px;width:min(640px,94vw);max-height:88vh}
+dialog::backdrop{background:rgba(10,12,30,.55)}
+dialog h2{margin:0 0 4px;font-size:1.4rem}
+.res{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.res img,.res .ph{width:44px;height:58px;border-radius:6px;object-fit:cover;background:var(--line);flex:none}
+.res div{flex:1;min-width:0}
+.res strong{display:block}
+.help{font-size:.85rem;color:var(--muted)}
+.help code{background:var(--bg);padding:1px 5px;border-radius:5px}
+.actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+@media (prefers-reduced-motion:no-preference){.card{transition:transform .15s}.card:hover{transform:translateY(-3px)}}
+</style>
+</head>
+<body>
+
+<main id="app" class="wrap">
+  <header>
+    <div><h1>Estante</h1><p>A tua biblioteca de jogos.</p></div>
+    <div style="display:flex;gap:8px">
+      <button class="btn" id="addBtn">Adicionar jogo</button>
+      <button class="btn ghost" id="cfgBtn">Definições</button>
+    </div>
+  </header>
+  <div class="counts" id="counts"></div>
+  <div class="bar"><input id="filter" type="search" placeholder="Filtrar a minha biblioteca" aria-label="Filtrar biblioteca"></div>
+  <div class="grid" id="grid"></div>
+</main>
+
+<dialog id="addDlg">
+  <h2>Adicionar jogo</h2>
+  <p class="help" id="addHelp"></p>
+  <form id="searchForm" style="display:flex;gap:8px;margin-top:10px">
+    <input id="q" placeholder="Nome do jogo" aria-label="Nome do jogo"><button class="btn">Procurar</button>
+  </form>
+  <div id="results"></div>
+  <details style="margin-top:14px"><summary>Adicionar à mão</summary>
+    <form id="manualForm"><label for="mn">Nome</label><input id="mn" required>
+    <div class="actions"><button class="btn small">Adicionar</button></div></form>
+  </details>
+  <div class="actions"><button class="btn ghost" data-close>Fechar</button></div>
+</dialog>
+
+<dialog id="cfgDlg">
+  <h2>Definições</h2>
+  <label for="proxy">URL do proxy IGDB</label>
+  <input id="proxy" placeholder="https://igdb-proxy.o-teu-nome.workers.dev">
+  <p class="help">O IGDB não deixa o browser falar com ele diretamente. Põe aqui o URL do Worker do ficheiro <code>worker.js</code> (ver instruções no README).</p>
+  <div class="actions" style="justify-content:space-between">
+    <span><button class="btn ghost small" id="exportBtn">Exportar</button> <button class="btn ghost small" id="importBtn">Importar</button><input type="file" id="importFile" accept="application/json" class="hidden"></span>
+    <span><button class="btn ghost" data-close>Cancelar</button> <button class="btn" id="saveCfg">Guardar</button></span>
+  </div>
+</dialog>
+
+<script>
+const KEY = "estante:games", CFG = "estante:proxy";
+const STATUS = {quero:"Quero jogar", jogar:"A jogar", feito:"Terminado", abandonado:"Abandonado"};
+const $ = s => document.querySelector(s);
+
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{ alert("Não foi possível guardar no browser."); } }
+};
+let games = store.get(KEY, []);
+let tab = "todos";
+
+/* ---- render ---- */
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function render(){
+  const counts = {todos: games.length};
+  Object.keys(STATUS).forEach(k => counts[k] = games.filter(g => g.status === k).length);
+  $("#counts").innerHTML = ["todos", ...Object.keys(STATUS)].map(k =>
+    `<button class="chip" data-tab="${k}" aria-pressed="${tab===k}">${k==="todos"?"Todos":STATUS[k]}<b>${counts[k]}</b></button>`).join("");
+  const f = $("#filter").value.trim().toLowerCase();
+  const list = games.filter(g => (tab==="todos" || g.status===tab) && (!f || g.name.toLowerCase().includes(f)));
+  $("#grid").innerHTML = list.length ? list.map(g => `
+    <article class="card">
+      ${g.cover ? `<img class="cover" src="${esc(g.cover)}" alt="Capa de ${esc(g.name)}" loading="lazy">` : `<div class="noc">${esc(g.name)}</div>`}
+      <span class="badge" style="background:var(--s-${g.status})">${STATUS[g.status]}</span>
+      <div class="info">
+        <h3>${esc(g.name)}</h3>
+        <div class="meta">${esc([g.year, g.platforms].filter(Boolean).join(" · ") || "Sem detalhes")}</div>
+        <div class="stars" role="group" aria-label="Nota">${[1,2,3,4,5].map(n => `<button data-rate="${g.id}:${n}" style="background:none;border:0;padding:0;cursor:pointer;color:inherit" aria-label="${n} estrelas">${n<=g.rating?"★":"☆"}</button>`).join("")}</div>
+        <div class="row">
+          <select data-status="${g.id}" aria-label="Estado de ${esc(g.name)}">${Object.entries(STATUS).map(([k,v]) => `<option value="${k}" ${k===g.status?"selected":""}>${v}</option>`).join("")}</select>
+          <button class="btn ghost small" data-del="${g.id}" aria-label="Remover ${esc(g.name)}">✕</button>
+        </div>
+      </div>
+    </article>`).join("")
+    : `<div class="empty">${games.length ? "Nenhum jogo com este filtro." : "A estante está vazia. Carrega em “Adicionar jogo” para começar."}</div>`;
+}
+$("#counts").onclick = e => { const b = e.target.closest("[data-tab]"); if (b){ tab = b.dataset.tab; render(); } };
+$("#filter").oninput = render;
+$("#grid").addEventListener("change", e => {
+  const id = e.target.dataset.status; if (!id) return;
+  const g = games.find(x => x.id === id); g.status = e.target.value; store.set(KEY, games); render();
+});
+$("#grid").addEventListener("click", e => {
+  const r = e.target.closest("[data-rate]"), d = e.target.closest("[data-del]");
+  if (r){ const [id, n] = r.dataset.rate.split(":"); const g = games.find(x => x.id === id); g.rating = g.rating === +n ? 0 : +n; store.set(KEY, games); render(); }
+  if (d && confirm("Remover este jogo da estante?")){ games = games.filter(x => x.id !== d.dataset.del); store.set(KEY, games); render(); }
+});
+
+/* ---- diálogos ---- */
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+const proxy = () => (store.get(CFG, "") || "").replace(/\/$/, "");
+$("#addBtn").onclick = () => {
+  $("#addHelp").textContent = proxy() ? "A pesquisar na base de dados do IGDB." : "Sem proxy configurado: só podes adicionar à mão. Define o proxy em Definições.";
+  $("#results").innerHTML = ""; $("#addDlg").showModal(); $("#q").focus();
+};
+$("#cfgBtn").onclick = () => { $("#proxy").value = proxy(); $("#cfgDlg").showModal(); };
+$("#saveCfg").onclick = () => { store.set(CFG, $("#proxy").value.trim()); $("#cfgDlg").close(); };
+
+/* ---- IGDB (via proxy) ---- */
+$("#searchForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const q = $("#q").value.trim(), box = $("#results");
+  if (!q) return;
+  if (!proxy()){ box.innerHTML = `<p class="help">Define primeiro o URL do proxy em Definições.</p>`; return; }
+  box.innerHTML = `<p class="help">A procurar…</p>`;
+  const body = `search "${q.replace(/["\\]/g, "")}"; fields name,cover.image_id,first_release_date,platforms.abbreviation; where game_type = (0,8,9,10,11); limit 12;`;
+  try{
+    const r = await fetch(proxy() + "/games", {method:"POST", body});
+    if (!r.ok) throw new Error(r.status);
+    const data = await r.json();
+    if (!data.length){ box.innerHTML = `<p class="help">Sem resultados para “${esc(q)}”.</p>`; return; }
+    box.innerHTML = data.map(g => {
+      const cover = g.cover ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${g.cover.image_id}.jpg` : "";
+      const year = g.first_release_date ? new Date(g.first_release_date * 1000).getFullYear() : "";
+      const plats = (g.platforms || []).map(p => p.abbreviation).filter(Boolean).slice(0, 4).join(", ");
+      return `<div class="res">${cover ? `<img src="${cover}" alt="">` : `<span class="ph"></span>`}
+        <div><strong>${esc(g.name)}</strong><span class="meta">${esc([year, plats].filter(Boolean).join(" · "))}</span></div>
+        <button class="btn small" data-add='${esc(JSON.stringify({id:"igdb"+g.id, name:g.name, cover, year, platforms:plats}))}'>Adicionar</button></div>`;
+    }).join("");
+  }catch(err){
+    box.innerHTML = `<p class="err">Não consegui falar com o proxy (${esc(err.message)}). Confirma o URL em Definições.</p>`;
+  }
+});
+$("#results").addEventListener("click", e => {
+  const b = e.target.closest("[data-add]"); if (!b) return;
+  const g = JSON.parse(b.dataset.add);
+  if (games.some(x => x.id === g.id)){ b.textContent = "Já existe"; b.disabled = true; return; }
+  games.unshift({...g, status:"quero", rating:0}); store.set(KEY, games); render();
+  b.textContent = "Adicionado"; b.disabled = true;
+});
+$("#manualForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const n = $("#mn").value.trim(); if (!n) return;
+  games.unshift({id:"m" + Date.now(), name:n, cover:"", year:"", platforms:"", status:"quero", rating:0});
+  store.set(KEY, games); render(); $("#mn").value = ""; $("#addDlg").close();
+});
+
+/* ---- exportar / importar ---- */
+$("#exportBtn").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(games, null, 2)], {type:"application/json"}));
+  a.download = "estante-jogos.json"; a.click();
+};
+$("#importBtn").onclick = () => $("#importFile").click();
+$("#importFile").onchange = async e => {
+  try{
+    const data = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(data)) throw 0;
+    games = data; store.set(KEY, games); render(); $("#cfgDlg").close();
+  }catch{ alert("Ficheiro inválido."); }
+};
+render();
+</script>
+</body>
+</html>
