@@ -189,6 +189,15 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
   <div class="actions"><button class="btn ghost" data-close>Fechar</button></div>
 </dialog>
  
+<dialog id="bulkDlg">
+  <h2>Importar nomes</h2>
+  <p class="help">Um jogo por linha. Cada nome é procurado no IGDB e o primeiro resultado entra na biblioteca. Deixa o separador aberto até acabar.</p>
+  <label for="bulkSt">Estado dos jogos importados</label><select id="bulkSt"></select>
+  <label for="bulkTxt">Nomes</label><textarea id="bulkTxt" rows="8"></textarea>
+  <p class="help" id="bulkOut" role="status"></p>
+  <div class="actions"><button class="btn ghost" data-close>Fechar</button><button class="btn" id="bulkGo">Importar</button></div>
+</dialog>
+ 
 <dialog id="cfgDlg">
   <h2>Definições</h2>
   <label for="proxy">URL do proxy IGDB</label>
@@ -198,7 +207,7 @@ dialog h2{margin:0 0 4px;font-size:1.4rem}
   <input id="synckey" type="password" autocomplete="off" placeholder="A mesma em todos os dispositivos">
   <p class="help">Guarda a biblioteca na nuvem para a veres no telemóvel e no PC. Usa a mesma chave que definiste como <code>SYNC_KEY</code> no Worker.</p>
   <div class="actions" style="justify-content:space-between">
-    <span><button class="btn ghost small" id="exportBtn">Exportar</button> <button class="btn ghost small" id="importBtn">Importar</button><input type="file" id="importFile" accept="application/json" class="hidden"></span>
+    <span><button class="btn ghost small" id="exportBtn">Exportar</button> <button class="btn ghost small" id="importBtn">Importar</button> <button class="btn ghost small" id="bulkBtn">Importar nomes</button><input type="file" id="importFile" accept="application/json" class="hidden"></span>
     <span><button class="btn ghost" data-close>Cancelar</button> <button class="btn" id="saveCfg">Guardar</button></span>
   </div>
 </dialog>
@@ -472,6 +481,42 @@ $("#pickList").addEventListener("click", e => {
   const b = e.target.closest("[data-pick]"); if (!b) return;
   const l = lists.find(x => x.id === openList); l.games.push(b.dataset.pick); persist(); render(); renderPicker();
 });
+ 
+/* ---- importar nomes em massa ---- */
+$("#bulkSt").innerHTML = Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+$("#bulkSt").value = "jogado";
+$("#bulkBtn").onclick = () => { $("#cfgDlg").close(); $("#bulkOut").textContent = ""; $("#bulkDlg").showModal(); };
+$("#bulkGo").onclick = async () => {
+  const names = [...new Set($("#bulkTxt").value.split("\n").map(n => n.trim()).filter(Boolean))];
+  const out = $("#bulkOut"), btn = $("#bulkGo");
+  if (!names.length) return;
+  if (!proxy()){ out.textContent = "Define primeiro o URL do proxy em Definições."; return; }
+  btn.disabled = true;
+  let added = 0, had = 0; const miss = [];
+  for (let i = 0; i < names.length; i++){
+    out.textContent = `A importar ${i + 1} de ${names.length}…`;
+    try{
+      const q = `search "${names[i].replace(/["\\]/g, "")}"; fields name,cover.image_id,first_release_date,platforms.abbreviation; where game_type = (0,8,9,10,11); limit 1;`;
+      const r = await fetch(proxy() + "/games", {method:"POST", headers:hdr(), body:q});
+      if (r.status === 401){ out.textContent = "Chave de sincronização em falta ou errada. Confirma-a em Definições."; miss.push(...names.slice(i)); break; }
+      if (!r.ok) throw new Error(r.status);
+      const [g] = await r.json();
+      if (!g){ miss.push(names[i]); continue; }
+      const id = "igdb" + g.id;
+      if (games.some(x => x.id === id)){ had++; continue; }
+      games.unshift({id, name:g.name, status:$("#bulkSt").value, rating:0, start:"", end:"", mins:0, hundred:false, plat:false,
+        cover:g.cover ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${g.cover.image_id}.jpg` : "",
+        year:g.first_release_date ? new Date(g.first_release_date * 1000).getFullYear() : "",
+        platforms:(g.platforms || []).map(p => p.abbreviation).filter(Boolean).slice(0, 4).join(", "), release:g.first_release_date || 0});
+      added++;
+      if (added % 20 === 0){ persist(); render(); }
+    }catch{ miss.push(names[i]); }
+    await new Promise(r => setTimeout(r, 300));
+  }
+  persist(); render(); btn.disabled = false;
+  $("#bulkTxt").value = miss.join("\n");
+  out.textContent = `Acabou: ${added} adicionados, ${had} já existiam, ${miss.length} sem resultado${miss.length ? " (ficaram na caixa para tentares de novo)" : ""}.`;
+};
  
 /* ---- diálogos ---- */
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
